@@ -704,6 +704,16 @@ nao ha scan real: renderiza o PDF como imagem e usa a leitura direta de gabarito
   Verificacao continua ligada. Build precisa de `--hidden-import certifi --collect-data certifi`.
   Quem esta na v3.2 ou anterior tem o atualizador antigo: baixa manualmente uma vez.
 
+## v3.4 - BB "Dia Lote Documento" escaneado (OCR)
+- O PDF com texto desse layout ja era lido (`_parse_bb_dia_lote`, nao alterado). Faltava o escaneado.
+- `parse_bb_dialote_ocr` (RapidOCR) + `identificar_bb_dialote_ocr` (cabecalho de colunas; o titulo
+  azul o Tesseract nao le, e em scan torto o cabecalho vem em 2 linhas).
+- `ocr_rapid.linhas_pdf(endireitar=True)`: gira a pagina antes do OCR, SO pra esse layout (as linhas
+  ficam a ~16 px uma da outra; 0,4 grau ja misturava). Os demais layouts seguem sem girar.
+- `recolocar_espacos`: o RapidOCR cola palavras; usa so os ESPACOS da leitura do Tesseract.
+- Amostra real (4 pag., 74 lancamentos, 19 'Saldo do dia'), escaneado SIMULADO limpo e torto/baixa
+  qualidade: 74/74 data, sinal e valor. Falta testar com papel escaneado de verdade.
+
 ## Interface grafica (GUI) - em teste
 
 Motivo: a tela estilo DOS do `.exe` console estava assustando usuarios

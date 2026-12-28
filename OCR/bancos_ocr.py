@@ -1047,8 +1047,152 @@ def parse_caixa_periodo_ocr(linhas):
     return transacoes, _montar_aviso('Caixa', transacoes, conf, n_nao_lidas)
 
 
+# --------------------------------------- BB "Dia Lote Documento" (valor com (+)/(-))
+def identificar_bb_dialote_ocr(linhas):
+    """BB 'Extrato de Conta Corrente' com colunas Dia / Lote / Documento / Historico /
+    Valor, sinal '(+)'/'(-)' e linhas 'Saldo do dia'."""
+    t = _sem_espaco(' '.join(linhas))
+    # titulo azul o Tesseract nao le; em scan torto o cabecalho de colunas vem em 2 linhas
+    return 'DIALOTEDOCUMENTO' in t and 'HISTORICOVALOR' in t and 'SALDOANTERIOR' in t
+
+
+_RE_BBDL_DATA = re.compile(r'^(\d{2}/\d{2})?/(\d{4})\s+(.*)$')
+_RE_BBDL_VALOR = re.compile(r'(' + _NUM + r')\s*\(\s*([+\-])\s*\)')
+_RE_BBDL_LOTE_DOC = re.compile(r'^(?:\d{4,5}(?!\d)\s*)?(?:\d{6,}(?!\d)\s*)?[\-\u2013\u2014]?\s*')
+_RE_BBDL_HORA = re.compile(r'^(\d{2}/\d{2})\s*(\d{2}:\d{2})\s*(\d{11,14}(?!\d))?\s*')
+_CATEG_BBDL = ['Pix - Recebido', 'Pix - Enviado', 'Pix-Envio devolvido', 'Pix - Rejeitado', 'Compra com Cart\u00e3o',
+               'Saque dinheiro ATM cartao', 'Tarifa Pix Enviado', 'Tarifa Pacote de Servi\u00e7os',
+               'Dep dinheiro inter ag', 'Dep dinheiro caixa ag']
+_HIST_BBDL = _restaurador(_CATEG_BBDL)
+_CHAVES_BBDL = [_sem_espaco(c).replace('-', '') for c in _CATEG_BBDL]
+_CABECALHO_BBDL = ('EXTRATODECONTACORRENTE', 'CLIENTE:', 'PERIODO:', 'LANCAMENTOS', 'DIALOTE')
+
+
+def _bbdl_categoria(linha):
+    return _sem_espaco(linha).replace('-', '') in _CHAVES_BBDL
+
+
+def recolocar_espacos(transacoes, linhas_com_espacos):
+    """O RapidOCR cola palavras ('KAROLINECO'); o Tesseract mantem os espacos, mas erra
+    mais os numeros. Aqui so os ESPACOS do Tesseract sao aproveitados: um trecho do
+    historico so muda se os caracteres forem exatamente os mesmos."""
+    mapa = {}
+    for l in linhas_com_espacos:
+        p = l.split()
+        for i in range(len(p)):
+            for j in range(i + 2, len(p) + 1):
+                mapa.setdefault(''.join(p[i:j]), ' '.join(p[i:j]))
+    for t in transacoes:
+        t['historico'] = ' '.join(mapa.get(x, x) if len(x) >= 5 else x for x in t['historico'].split())
+
+
+def parse_bb_dialote_ocr(linhas):
+    """Cada lancamento: linha 'DD/MM/AAAA lote documento [historico] valor (+|-)' mais
+    linhas de detalhe abaixo; a categoria ('Pix - Enviado' etc.) as vezes vem na linha
+    de CIMA e o valor as vezes cai na linha de detalhe. 'Saldo do dia' confere cada dia.
+    Se o OCR perder o dia/mes de uma linha ('/2026'), usa o dia do 'Saldo do dia' que
+    fecha o bloco."""
+    # vicios do OCR em scan ruim: parentese de largura dupla e '50.00(-)' no lugar de '50,00(-)'
+    linhas = [re.sub(r'(\d)\.(\d{2})(?=\s*\(\s*[+\-])', r'\1,\2',
+                     l.replace('\uff08', '(').replace('\uff09', ')')) for l in linhas]
+    # data lida duas vezes pela metade: '28/10/2 /2026' -> '28/10/2026'
+    linhas = [re.sub(r'^(\d{2}/\d{2})/\d{1,3}\s+(?=/\d{4}\s)', r'\1', l) for l in linhas]
+    registros = []       # cada um: {'data': 'DD/MM' ou None, 'ano', 'linhas': []}
+    atual = None
+    acima = []           # categoria lida antes da linha com data
+    for l in (x.strip() for x in linhas):
+        chave = _sem_espaco(l)
+        if not l:
+            continue
+        if any(chave.startswith(c) for c in _CABECALHO_BBDL):
+            atual, acima = None, []
+            continue
+        m = _RE_BBDL_DATA.match(l)
+        if m:
+            atual = {'data': m.group(1), 'ano': m.group(2), 'linhas': [m.group(3)], 'acima': acima}
+            registros.append(atual)
+            acima = []
+        elif _bbdl_categoria(l):
+            acima = [l]
+            atual = None
+        elif atual is not None:
+            atual['linhas'].append(l)
+
+    base = None
+    for r in registros:
+        chave = _sem_espaco(' '.join(r['linhas']))
+        v = _RE_BBDL_VALOR.search(' '.join(r['linhas']))
+        if 'SALDOANTERIOR' in chave and v:
+            base = _dec(v.group(1)) * (-1 if v.group(2) == '-' else 1)
+            break
+
+    conf = _Conferidor(base=base)
+    transacoes = []
+    sem_data = []
+    n_nao_lidas = 0
+    for r in registros:
+        chave = _sem_espaco(' '.join(r['linhas']))
+        if 'SALDOANTERIOR' in chave:
+            continue
+        valor = None
+        partes = []
+        for i, parte in enumerate(r['linhas']):
+            if valor is None:
+                v = _RE_BBDL_VALOR.search(parte)
+                if v:
+                    valor, sinal = _dec(v.group(1)), v.group(2)
+                    parte = (parte[:v.start()] + parte[v.end():]).strip()
+            if i == 0:
+                parte = _RE_BBDL_LOTE_DOC.sub('', parte, count=1)
+            parte = _RE_BBDL_HORA.sub(lambda h: ' '.join(g for g in h.groups() if g) + ' ', parte).strip()
+            if parte:
+                partes.append(parte)
+        if 'SALDODODIA' in chave or re.search(r'SALDO\d', chave):
+            if valor is not None:
+                for t in sem_data:           # dia/mes perdido: e o dia deste saldo
+                    if r['data']:
+                        dd, mm = r['data'].split('/')
+                        try:
+                            t['data'] = date(int(r['ano']), int(mm), int(dd))
+                        except ValueError:
+                            pass
+                sem_data = []
+                conf.saldo(valor * (-1 if sinal == '-' else 1))
+            continue
+        if valor is None:
+            if r['data']:
+                n_nao_lidas += 1
+            continue
+        hist = ' '.join(r['acima'] + partes)
+        hist = _HIST_BBDL(hist).strip()
+        hist = re.sub(r'Tar\.\s*agrupadas\s*-\s*[o0]correncia', 'Tar. agrupadas - ocorrencia', hist)
+        hist = re.sub(r'(Cobran[c\u00e7]a)\s*(referente)\s*', 'Cobran\u00e7a referente ', hist)
+        dt, ruim = None, False
+        if r['data']:
+            dd, mm = r['data'].split('/')
+            try:
+                dt = date(int(r['ano']), int(mm), int(dd))
+            except ValueError:
+                ruim = True
+        if dt is None:
+            dt = transacoes[-1]['data'] if transacoes else date.today()
+        t = {'data': dt, 'historico': hist or '(sem descricao)', 'valor': valor,
+             'tipo': 'D' if sinal == '-' else 'C', 'obs': '', 'incerta': False}
+        if ruim:
+            t['incerta'] = True
+            t['obs'] = '[A VERIFICAR - OCR] data ilegivel (' + r['data'] + ')'
+        elif not r['data']:
+            sem_data.append(t)
+        transacoes.append(t)
+        conf.tx(t)
+    conf.fim()
+    return transacoes, _montar_aviso('Banco do Brasil', transacoes, conf, n_nao_lidas)
+
+
 # despacho por layout: o layout antigo de cada banco continua com o leitor de sempre
 def _parse_bb_ocr_todos(linhas):
+    if identificar_bb_dialote_ocr(linhas):
+        return parse_bb_dialote_ocr(linhas)
     if identificar_bb_balancete_ocr(linhas):
         return parse_bb_balancete_ocr(linhas)
     return parse_bb_ocr(linhas)
@@ -1078,6 +1222,7 @@ RAPID_DETECTORES = [
     ('bb', identificar_bb_balancete_ocr),
     ('caixa', identificar_caixa_gerenciador_ocr),
     ('caixa', identificar_caixa_periodo_ocr),
+    ('bb', identificar_bb_dialote_ocr),
 ]
 
 
@@ -1089,6 +1234,7 @@ DETECTORES_OCR = [
     ('pagbank', identificar_pagbank_ocr),
     ('bb', identificar_bb_balancete_ocr),
     ('caixa', identificar_caixa_gerenciador_ocr),
+    ('bb', identificar_bb_dialote_ocr),
 ]
 
 PARSERS_OCR = {

@@ -83,7 +83,22 @@ def _obter_motor():
     return _motor
 
 
-def linhas_pdf(caminho_pdf, restaurar_sicoob=True):
+def _endireitar(img):
+    """Gira a imagem (ate 2 graus) pro angulo em que as linhas de texto ficam mais
+    nitidas na soma por linha de pixels (pagina escaneada torta)."""
+    peq = img.convert('L').point(lambda p: 255 if p < 150 else 0)
+
+    def nitidez(ang):
+        perfil = np.asarray(peq.rotate(ang, resample=Image.NEAREST), dtype=np.float32).sum(axis=1)
+        return float(np.square(np.diff(perfil)).sum())
+
+    melhor = max((a / 10 for a in range(-20, 21)), key=nitidez)
+    if abs(melhor) < 0.15:
+        return img
+    return img.rotate(melhor, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
+
+
+def linhas_pdf(caminho_pdf, restaurar_sicoob=True, endireitar=False):
     """Rasteriza o PDF, roda o RapidOCR e junta as caixas de texto em linhas
     (mesma altura = mesma linha). Retorna lista de strings."""
     motor = _obter_motor()
@@ -92,7 +107,8 @@ def linhas_pdf(caminho_pdf, restaurar_sicoob=True):
     try:
         for pg in doc:
             pix = pg.get_pixmap(dpi=DPI_RENDER)
-            img = np.array(Image.open(io.BytesIO(pix.tobytes('png'))).convert('RGB'))
+            pagina = Image.open(io.BytesIO(pix.tobytes('png'))).convert('RGB')
+            img = np.array(_endireitar(pagina) if endireitar else pagina)
             res, _ = motor(img)
             itens = []
             for box, txt, _sc in (res or []):
