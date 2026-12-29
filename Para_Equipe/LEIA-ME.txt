@@ -135,3 +135,9 @@ https://github.com/jeanvieir4/conversor-pdf-para-ofx
 
 Duvidas ou PDF de banco nao suportado: Jean Vieira
 (49) 99907-9884 - jean.vieira@hotmail.com
+
+QUAL VERSAO GEROU O ARQUIVO
+---------------------------
+A primeira linha da janela mostra a versao do programa. A partir da 3.5, o
+.ofx tambem guarda versao, data e hora: abra no Bloco de Notas e procure
+por TRNUID.

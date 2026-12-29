@@ -791,3 +791,12 @@ release do GitHub) ou oferecer as duas opcoes.
 - Nao reconstruir de memoria um layout sem amostra real - pedir o PDF.
 - Sempre confirmar contagem de lancamentos e totais batendo com o extrato
   antes de considerar um parser fechado.
+
+## v3.5 - versao gravada no .ofx e fim do aviso do fitz
+
+- O `.ofx` sai com `<TRNUID>vX.Y-AAAAMMDD-HHMM` (versao e hora da geracao).
+  Arquivo sem isso foi gerado antes da 3.5. Motivo: um .ofx com valores
+  >= 1.000 faltando vinha de uma versao <= 1.5 e nao dava pra provar.
+- `import pymupdf as fitz` no lugar de `import fitz` (aviso de API antiga).
+- `OCR/vendor/tesseract` nao vai pro Git. Se sumir, extrair de um .exe
+  publicado com PyInstaller `CArchiveReader` (entradas `tesseract/...`).

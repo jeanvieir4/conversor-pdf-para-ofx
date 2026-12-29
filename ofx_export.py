@@ -6,7 +6,7 @@ de LEDGERBAL) validado campo a campo contra um .ofx real gerado no OFX
 Generator para o mesmo extrato Sicoob - nao foi "adivinhado" a partir da
 especificacao OFX generica.
 """
-from datetime import date
+from datetime import date, datetime
 
 # COMPE (Banco Central) de cada banco, sempre com 4 digitos.
 # 0756 confirmado contra o .ofx de referencia do Sicoob; os demais sao o
@@ -29,7 +29,7 @@ COMPE_BANCO = {
 ACCTID_PADRAO = '00000'  # numero de conta nao e extraido do PDF; mesmo valor usado no arquivo de referencia
 
 
-def _montar_linhas(transacoes, banco):
+def _montar_linhas(transacoes, banco, versao=None):
     validas = sorted(
         (t for t in transacoes if t.get('data') and t.get('valor') is not None),
         key=lambda t: t['data'],
@@ -65,7 +65,9 @@ def _montar_linhas(transacoes, banco):
         '</SIGNONMSGSRSV1>',
         '<BANKMSGSRSV1>',
         '<STMTTRNRS>',
-        '<TRNUID>1001',
+        # versao do programa e data/hora da geracao, num campo de identificacao que
+        # os sistemas contabeis nao importam (serve pra saber de onde veio o .ofx)
+        '<TRNUID>' + (f'v{versao}-{datetime.now():%Y%m%d-%H%M}' if versao else '1001'),
         '<STATUS>',
         '<CODE>0',
         '<SEVERITY>INFO',
@@ -114,11 +116,11 @@ def _montar_linhas(transacoes, banco):
     return linhas
 
 
-def gerar_ofx(transacoes, banco, caminho_saida):
+def gerar_ofx(transacoes, banco, caminho_saida, versao=None):
     """Gera um .ofx com as transacoes de UM banco.
     Retorna True se o arquivo foi gerado, False se nao havia nenhuma
     transacao com data e valor validos (nada a exportar)."""
-    linhas = _montar_linhas(transacoes, banco)
+    linhas = _montar_linhas(transacoes, banco, versao)
     if linhas is None:
         return False
     conteudo = '\r\n'.join(linhas)

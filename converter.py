@@ -13,7 +13,7 @@ import urllib.request
 import atualizador
 import relatorio
 import pdfplumber
-import fitz
+import pymupdf as fitz
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
@@ -25,7 +25,7 @@ from ofx_export import gerar_ofx
 # E o conteudo do arquivo VERSION no repositorio (mesmo numero nos dois).
 # So assim quem ja tem uma versao antiga instalada fica sabendo que saiu
 # uma nova - ver "_verificar_atualizacao" mais abaixo e o CONTEXTO_PROJETO.md.
-VERSAO_ATUAL = '3.4'
+VERSAO_ATUAL = '3.5'
 _REPO_GITHUB = 'jeanvieir4/conversor-pdf-para-ofx'
 _URL_VERSION = f'https://raw.githubusercontent.com/{_REPO_GITHUB}/main/VERSION'
 _URL_DOWNLOAD = f'https://github.com/{_REPO_GITHUB}/releases/download/1.0/Conversor_Extratos.zip'
@@ -375,7 +375,7 @@ def processar_pdf(caminho_pdf, pasta_saida):
     for banco, transacoes in transacoes_por_banco.items():
         titulo_banco = NOMES_BANCO.get(banco, banco)
         caminho_ofx = os.path.join(pasta_saida, f'{nome_base}_{titulo_banco}.ofx')
-        if gerar_ofx(transacoes, banco, caminho_ofx):
+        if gerar_ofx(transacoes, banco, caminho_ofx, VERSAO_ATUAL):
             arquivos_ofx.append(caminho_ofx)
             datas = [t['data'] for t in transacoes if t.get('data')]
             _RESUMO_ULTIMO.append((_NOME_TELA.get(banco, titulo_banco),
